@@ -1,0 +1,609 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Daily Colour Grid Word Game (Mobile)</title>
+
+    <style>
+      :root {
+        --border: #e5e7eb;
+        --text: #111827;
+        --muted: #6b7280;
+        --bg: #f9fafb;
+        --card: #ffffff;
+      }
+      body {
+        margin: 0;
+        background: var(--bg);
+        color: var(--text);
+        font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+      }
+
+      .wrap {
+        max-width: 1120px;
+        margin: 0 auto;
+        padding: 16px;
+      }
+
+      h1 { margin: 0; font-size: 20px; }
+      .sub { margin-top: 6px; color: #374151; font-size: 13px; }
+
+      .top {
+        display: flex;
+        justify-content: space-between;
+        gap: 12px;
+        flex-wrap: wrap;
+        align-items: center;
+      }
+
+      .controls {
+        display: flex;
+        gap: 10px;
+        flex-wrap: wrap;
+        align-items: center;
+      }
+
+      .btn, input[type="date"] {
+        padding: 10px 12px;
+        border-radius: 12px;
+        border: 1px solid var(--border);
+        background: #fff;
+        font-weight: 700;
+        font-size: 13px;
+      }
+      input[type="date"] { font-weight: 600; }
+
+      .card {
+        border: 1px solid var(--border);
+        border-radius: 16px;
+        padding: 14px;
+        background: var(--card);
+        box-shadow: 0 1px 10px rgba(0,0,0,0.04);
+      }
+
+      .status { margin-top: 10px; font-weight: 800; color: #374151; font-size: 14px; }
+      .status.win { color: #065f46; }
+
+      .stats {
+        margin-top: 10px;
+        display: flex;
+        gap: 10px;
+        flex-wrap: wrap;
+        align-items: center;
+        color: #374151;
+        font-weight: 800;
+      }
+      .pill {
+        border: 1px solid var(--border);
+        background: #fff;
+        border-radius: 999px;
+        padding: 6px 10px;
+        font-size: 12px;
+        font-weight: 900;
+      }
+
+      /* Desktop: side-by-side. Mobile: stacked (target above play). */
+      .gridRow {
+        margin-top: 14px;
+        display: grid;
+        grid-template-columns: 1.2fr 0.8fr;
+        grid-template-areas: "play target";
+        gap: 14px;
+        align-items: start;
+      }
+      .playCard { grid-area: play; }
+      .targetCard { grid-area: target; }
+
+      @media (max-width: 860px) {
+        .gridRow {
+          grid-template-columns: 1fr;
+          grid-template-areas:
+            "target"
+            "play";
+        }
+      }
+
+      .mini {
+        font-size: 12px;
+        color: var(--muted);
+        margin-bottom: 8px;
+      }
+
+      /* Responsive grid sizing via CSS variables */
+      .grid {
+        --cell: 46px;
+        --gap: 10px;
+        display: grid;
+        grid-template-columns: repeat(5, var(--cell));
+        gap: var(--gap);
+      }
+
+      @media (max-width: 520px) {
+        .wrap { padding: 10px; }
+        h1 { font-size: 18px; }
+        .sub { display: none; }
+        .card { padding: 12px; }
+        .btn, input[type="date"] { padding: 8px 10px; font-size: 12px; }
+
+        /* Key bit: sizes tuned so TWO 5x5 grids stacked are usually one-screen */
+        .grid {
+          --cell: clamp(36px, 13.2vw, 50px);
+          --gap: clamp(5px, 1.6vw, 9px);
+        }
+        .mini { display: none; }
+      }
+
+      /* Hidden input to bring up mobile keyboard */
+      .hidden-input {
+        position: fixed;
+        left: -9999px;
+        top: 0;
+        width: 1px;
+        height: 1px;
+        opacity: 0;
+      }
+    </style>
+  </head>
+
+  <body>
+    <div id="root"></div>
+
+    <script crossorigin src="https://unpkg.com/react@18/umd/react.development.js"></script>
+    <script crossorigin src="https://unpkg.com/react-dom@18/umd/react-dom.development.js"></script>
+    <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+
+    <script type="text/babel">
+      const { useEffect, useMemo, useRef, useState } = React;
+      const SIZE = 5;
+
+      const WORDS = [
+        "ABOUT","ABOVE","ACTOR","ACUTE","ADMIT","ADOPT","ADULT","AFTER","AGAIN","AGENT",
+        "AGREE","AHEAD","ALARM","ALBUM","ALERT","ALIKE","ALIVE","ALLOW","ALONE","ALONG",
+        "ALTER","AMONG","ANGER","APPLE","ARENA","ARGUE","ARRAY","ASIDE","ASSET","AUDIO",
+        "AWAKE","BADGE","BASIC","BEACH","BEGIN","BEING","BLACK","BLIND","BLOCK","BOARD",
+        "BRAIN","BRAND","BREAD","BREAK","BRIEF","BRING","BROAD","BROWN","BUILD","CABLE",
+        "CARRY","CATCH","CAUSE","CHAIN","CHAIR","CHART","CHASE","CHEAP","CHECK","CHIEF",
+        "CHILD","CHOIR","CLAIM","CLASS","CLEAN","CLEAR","CLICK","CLOCK","CLOSE","COACH",
+        "COAST","COLOR","COULD","COUNT","COURT","COVER","CRASH","CRIME","CROSS","CROWD",
+        "CROWN","DANCE","DEATH","DEBUT","DELAY","DEPTH","DOING","DOUBT","DOZEN","DRAFT",
+        "DRAMA","DREAM","DRESS","DRINK","DRIVE","EARLY","EARTH","EIGHT","ELDER","ELECT",
+        "ELITE","EMPTY","ENJOY","ENTER","ENTRY","EQUAL","ERROR","EVENT","EVERY","EXACT",
+        "EXIST","EXTRA","FAITH","FALSE","FAULT","FIBER","FIELD","FIFTH","FIFTY","FIGHT",
+        "FINAL","FIRST","FLASH","FLOOR","FOCUS","FORCE","FORTY","FOUND","FRAME","FRESH",
+        "FRONT","FRUIT","FUNNY","GIANT","GIVEN","GLASS","GLOBE","GOING","GRACE","GRADE",
+        "GRANT","GRASS","GREAT","GREEN","GROUP","GUARD","GUESS","GUIDE","HAPPY","HEART",
+        "HEAVY","HONEY","HORSE","HOTEL","HOUSE","HUMAN","IDEAL","IMAGE","INDEX","INNER",
+        "INPUT","ISSUE","JOINT","JUDGE","KNOWN","LABEL","LARGE","LATER","LAUGH","LAYER",
+        "LEARN","LEAST","LEAVE","LEGAL","LEVEL","LIGHT","LIMIT","LOCAL","LOGIC","LOWER",
+        "LUNCH","MAJOR","MAKER","MARCH","MATCH","MAYBE","MEDIA","METAL","MIGHT","MINOR",
+        "MODEL","MONEY","MONTH","MOTOR","MOUSE","MOUTH","MOVIE","MUSIC","NEEDS","NEVER",
+        "NIGHT","NOBLE","NOISE","NORTH","NOVEL","NURSE","OCEAN","OFFER","OFTEN","ORDER",
+        "OTHER","OUGHT","PAINT","PANEL","PAPER","PARTY","PEACE","PHASE","PHONE","PHOTO",
+        "PIECE","PILOT","PITCH","PLACE","PLAIN","PLANE","PLANT","PLATE","POINT","POWER",
+        "PRESS","PRICE","PRIDE","PRIME","PRINT","PRIOR","PRIZE","PROOF","PROUD","QUEEN",
+        "QUICK","QUIET","RADIO","RAISE","RANGE","RAPID","RATIO","REACH","REACT","READY",
+        "REFER","RIGHT","RIVER","ROUND","ROUTE","ROYAL","RULES","SCALE","SCENE","SCOPE",
+        "SCORE","SENSE","SERVE","SEVEN","SHADE","SHAKE","SHAPE","SHARE","SHARP","SHEET",
+        "SHIFT","SHINE","SHIRT","SHOCK","SHOOT","SHORT","SIGHT","SINCE","SKILL","SLEEP",
+        "SMALL","SMART","SMILE","SMOKE","SOLID","SOUND","SOUTH","SPACE","SPARE","SPEAK",
+        "SPEED","SPEND","SPLIT","SPORT","STAFF","STAGE","STAND","START","STATE","STEEL",
+        "STILL","STOCK","STONE","STORE","STORM","STORY","STRIP","STUCK","STUDY","STUFF",
+        "STYLE","SUGAR","SUITE","SUPER","SWEET","TABLE","TAKEN","TASTE","TEACH","TEETH",
+        "THANK","THEIR","THEME","THERE","THICK","THING","THINK","THIRD","THOSE","THREE",
+        "THROW","TIMES","TIRED","TITLE","TODAY","TOPIC","TOTAL","TOUCH","TOUGH","TOWER",
+        "TRACK","TRADE","TRAIN","TREAT","TRIAL","TRUST","TRUTH","TWICE","UNDER","UNION",
+        "UNITY","UNTIL","UPPER","URBAN","USAGE","VALID","VALUE","VIDEO","VIRUS","VISIT",
+        "VOICE","WASTE","WATCH","WATER","WHEEL","WHERE","WHICH","WHILE","WHITE","WHOLE",
+        "WOMAN","WORLD","WORRY","WORTH","WOULD","WRITE","WRONG","YOUNG"
+      ];
+
+      const PALETTE = [
+        "#e6194b","#3cb44b","#ffe119","#4363d8","#f58231","#911eb4",
+        "#46f0f0","#f032e6","#bcf60c","#fabebe","#008080","#e6beff",
+        "#9a6324","#fffac8","#800000","#aaffc3","#808000","#ffd8b1",
+        "#000075","#808080","#1f77b4","#ff7f0e","#2ca02c","#d62728",
+        "#9467bd","#8c564b"
+      ];
+
+      function xmur3(str) {
+        let h = 1779033703 ^ str.length;
+        for (let i = 0; i < str.length; i++) {
+          h = Math.imul(h ^ str.charCodeAt(i), 3432918353);
+          h = (h << 13) | (h >>> 19);
+        }
+        return function () {
+          h = Math.imul(h ^ (h >>> 16), 2246822507);
+          h = Math.imul(h ^ (h >>> 13), 3266489909);
+          h ^= h >>> 16;
+          return h >>> 0;
+        };
+      }
+      function mulberry32(a) {
+        return function () {
+          let t = (a += 0x6d2b79f5);
+          t = Math.imul(t ^ (t >>> 15), t | 1);
+          t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+          return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+        };
+      }
+      function getUtcDateString(d = new Date()) {
+        const y = d.getUTCFullYear();
+        const m = String(d.getUTCMonth() + 1).padStart(2, "0");
+        const day = String(d.getUTCDate()).padStart(2, "0");
+        return `${y}-${m}-${day}`;
+      }
+      function rngForDate(dateStr) {
+        const seed = xmur3(`colourgrid:${dateStr}`)();
+        return mulberry32(seed);
+      }
+      function pickRandomWord(rng) {
+        return WORDS[Math.floor(rng() * WORDS.length)];
+      }
+      function makeDailySolution(dateStr) {
+        const rng = rngForDate(dateStr);
+        const chosen = new Set();
+        const rows = [];
+        while (rows.length < SIZE) {
+          const w = pickRandomWord(rng);
+          if (chosen.has(w)) continue;
+          chosen.add(w);
+          rows.push(w);
+        }
+        return rows.map(w => w.split(""));
+      }
+
+      function letterToColour(ch) {
+        if (!ch) return "#f3f4f6";
+        const code = ch.toUpperCase().charCodeAt(0);
+        if (code < 65 || code > 90) return "#f3f4f6";
+        return PALETTE[code - 65];
+      }
+      function deriveColours(letterGrid) {
+        return letterGrid.map(row => row.map(letterToColour));
+      }
+
+      function letterIndex(ch) {
+        if (!ch) return -1;
+        const code = ch.toUpperCase().charCodeAt(0);
+        if (code < 65 || code > 90) return -1;
+        return code - 65;
+      }
+      function patternForLetterIndex(i) {
+        if (i < 0) return "none";
+        const angle = (i * 23) % 180;
+        const w = 3 + (i % 5);
+        return `repeating-linear-gradient(${angle}deg,
+          rgba(0,0,0,0.28) 0,
+          rgba(0,0,0,0.28) ${w}px,
+          rgba(255,255,255,0.0) ${w}px,
+          rgba(255,255,255,0.0) ${w * 2}px)`;
+      }
+
+      function emptyGrid(fill = "") {
+        return Array.from({ length: SIZE }, () => Array.from({ length: SIZE }, () => fill));
+      }
+      function getDateFromUrlOrToday() {
+        const params = new URLSearchParams(window.location.search);
+        const q = params.get("date");
+        if (q && /^\d{4}-\d{2}-\d{2}$/.test(q)) return q;
+        return getUtcDateString(new Date());
+      }
+      function setDateInUrl(dateStr) {
+        const url = new URL(window.location.href);
+        url.searchParams.set("date", dateStr);
+        window.history.replaceState({}, "", url.toString());
+      }
+      function formatTime(ms) {
+        const totalSec = Math.floor(ms / 1000);
+        const m = Math.floor(totalSec / 60);
+        const s = totalSec % 60;
+        return `${String(m).padStart(2, "0")}:${String(s).padStart(2, "0")}`;
+      }
+
+      function Grid({ mode, letters, targetColours, solutionLetters, patternsOn, cursor, matchCells, onCellClick }) {
+        const baseCell = {
+          width: "var(--cell)",
+          height: "var(--cell)",
+          borderRadius: 14,
+          border: "1px solid #e5e7eb",
+          display: "flex",
+          alignItems: "center",
+          justifyContent: "center",
+          fontWeight: 900,
+          userSelect: "none",
+          touchAction: "manipulation",
+        };
+
+        return (
+          <div className="grid">
+            {Array.from({ length: SIZE }).map((_, r) =>
+              Array.from({ length: SIZE }).map((_, c) => {
+                const isCursor = cursor && cursor.row === r && cursor.col === c;
+                const ch = letters?.[r]?.[c] ?? "";
+
+                let bg = "#ffffff";
+                let bgImage = "none";
+
+                if (mode === "play") {
+                  const correct = !!(matchCells && matchCells[r][c] && ch);
+                  if (correct) {
+                    bg = targetColours[r][c];
+                    if (patternsOn) bgImage = patternForLetterIndex(letterIndex(ch));
+                  } else {
+                    bg = isCursor ? "#f3f4f6" : "#ffffff";
+                  }
+                }
+
+                if (mode === "target") {
+                  bg = targetColours[r][c];
+                  if (patternsOn && solutionLetters) bgImage = patternForLetterIndex(letterIndex(solutionLetters[r][c]));
+                }
+
+                // Optional outline on play grid when a letter exists
+                let outline = "none";
+                if (mode === "play" && matchCells && ch) {
+                  outline = matchCells[r][c] ? "3px solid #34d399" : "3px solid #fca5a5";
+                }
+
+                return (
+                  <button
+                    key={`${mode}-${r}-${c}`}
+                    type="button"
+                    onClick={() => onCellClick?.(r, c)}
+                    style={{
+                      ...baseCell,
+                      backgroundColor: bg,
+                      backgroundImage: bgImage,
+                      outline,
+                      cursor: onCellClick ? "pointer" : "default",
+                    }}
+                    aria-label={`${mode} cell row ${r + 1} column ${c + 1}`}
+                  >
+                    <span style={{ color: "#111827" }}>{mode === "play" ? ch : ""}</span>
+                  </button>
+                );
+              })
+            )}
+          </div>
+        );
+      }
+
+      function App() {
+        const inputRef = useRef(null);
+
+        const [dateStr, setDateStr] = useState(() => {
+          const d = getDateFromUrlOrToday();
+          setDateInUrl(d);
+          return d;
+        });
+
+        const [colourblindMode, setColourblindMode] = useState(false);
+
+        const solutionLetters = useMemo(() => makeDailySolution(dateStr), [dateStr]);
+        const targetColours = useMemo(() => deriveColours(solutionLetters), [solutionLetters]);
+
+        const [guessLetters, setGuessLetters] = useState(() => emptyGrid(""));
+        const guessColours = useMemo(() => deriveColours(guessLetters), [guessLetters]);
+
+        const [cursor, setCursor] = useState({ row: 0, col: 0 });
+
+        const [incorrectGuesses, setIncorrectGuesses] = useState(0);
+
+        const [startMs, setStartMs] = useState(() => Date.now());
+        const [elapsedMs, setElapsedMs] = useState(0);
+        const [timerRunning, setTimerRunning] = useState(true);
+
+        const matchCells = useMemo(() => {
+          return Array.from({ length: SIZE }, (_, r) =>
+            Array.from({ length: SIZE }, (_, c) => guessColours[r][c] === targetColours[r][c])
+          );
+        }, [guessColours, targetColours]);
+
+        const liveScore = useMemo(() => {
+          let count = 0;
+          for (let r = 0; r < SIZE; r++) for (let c = 0; c < SIZE; c++) if (matchCells[r][c]) count++;
+          return count;
+        }, [matchCells]);
+
+        useEffect(() => setTimerRunning(liveScore !== 25), [liveScore]);
+
+        useEffect(() => {
+          if (!timerRunning) return;
+          const id = setInterval(() => setElapsedMs(Date.now() - startMs), 200);
+          return () => clearInterval(id);
+        }, [timerRunning, startMs]);
+
+        useEffect(() => {
+          if (liveScore === 25) setElapsedMs(Date.now() - startMs);
+        }, [liveScore, startMs]);
+
+        useEffect(() => { setDateInUrl(dateStr); }, [dateStr]);
+
+        function focusKeyboard() {
+          if (inputRef.current) inputRef.current.focus({ preventScroll: true });
+        }
+
+        function resetToDate(newDate) {
+          setDateStr(newDate);
+          setGuessLetters(emptyGrid(""));
+          setCursor({ row: 0, col: 0 });
+          setIncorrectGuesses(0);
+          setStartMs(Date.now());
+          setElapsedMs(0);
+          setTimerRunning(true);
+          setTimeout(focusKeyboard, 0);
+        }
+
+        function resetGuessOnly() {
+          setGuessLetters(emptyGrid(""));
+          setCursor({ row: 0, col: 0 });
+          setIncorrectGuesses(0);
+          setStartMs(Date.now());
+          setElapsedMs(0);
+          setTimerRunning(true);
+          setTimeout(focusKeyboard, 0);
+        }
+
+        function setCellLetter(row, col, ch) {
+          setGuessLetters(prev => {
+            const next = prev.map(r => [...r]);
+            next[row][col] = ch;
+            return next;
+          });
+        }
+
+        function advanceCursor() {
+          setCursor(cur => {
+            let r = cur.row, c = cur.col + 1;
+            if (c >= SIZE) { c = 0; r = Math.min(SIZE - 1, r + 1); }
+            return { row: r, col: c };
+          });
+        }
+
+        function backspace() {
+          const { row, col } = cursor;
+          if (guessLetters[row][col]) {
+            setCellLetter(row, col, "");
+            return;
+          }
+          if (col > 0) {
+            setCursor({ row, col: col - 1 });
+            setCellLetter(row, col - 1, "");
+          } else if (row > 0) {
+            setCursor({ row: row - 1, col: SIZE - 1 });
+            setCellLetter(row - 1, SIZE - 1, "");
+          }
+        }
+
+        function typeLetter(ch) {
+          if (liveScore === 25) return;
+          const { row, col } = cursor;
+
+          const typedColour = letterToColour(ch);
+          const targetColour = targetColours[row][col];
+          if (typedColour !== targetColour) setIncorrectGuesses(n => n + 1);
+
+          setCellLetter(row, col, ch);
+          advanceCursor();
+        }
+
+        // Desktop keyboard still supported
+        useEffect(() => {
+          const onKeyDown = (e) => {
+            if (e.key === "Tab") return;
+            if (e.key === "Backspace") { e.preventDefault(); backspace(); return; }
+            if (/^[a-zA-Z]$/.test(e.key)) { e.preventDefault(); typeLetter(e.key.toUpperCase()); return; }
+          };
+          window.addEventListener("keydown", onKeyDown);
+          return () => window.removeEventListener("keydown", onKeyDown);
+        }, [cursor, guessLetters, liveScore]);
+
+        // Mobile keyboard capture
+        function onHiddenInputChange(e) {
+          const v = e.target.value || "";
+          if (!v) return;
+          const ch = v.slice(-1).toUpperCase();
+          e.target.value = "";
+          if (/^[A-Z]$/.test(ch)) typeLetter(ch);
+        }
+        function onHiddenInputKeyDown(e) {
+          if (e.key === "Backspace") { e.preventDefault(); backspace(); }
+        }
+
+        async function shareLink() {
+          const url = new URL(window.location.href);
+          url.searchParams.set("date", dateStr);
+          const link = url.toString();
+          try {
+            await navigator.clipboard.writeText(link);
+            alert("Share link copied!");
+          } catch {
+            alert("Copy this link manually:\n\n" + link);
+          }
+        }
+
+        const statusClass = "status" + (liveScore === 25 ? " win" : "");
+        const status = liveScore === 25
+          ? `✅ Complete! Time: ${formatTime(elapsedMs)} • Incorrect: ${incorrectGuesses}`
+          : "Tap a cell, then type. Correct cells fill with colour.";
+
+        return (
+          <div className="wrap" aria-label="Colour grid word game">
+            <input
+              ref={inputRef}
+              className="hidden-input"
+              type="text"
+              inputMode="text"
+              autoCapitalize="characters"
+              autoComplete="off"
+              autoCorrect="off"
+              spellCheck={false}
+              onChange={onHiddenInputChange}
+              onKeyDown={onHiddenInputKeyDown}
+              aria-hidden="true"
+            />
+
+            <div className="top">
+              <div>
+                <h1>Daily Colour Grid Word Game</h1>
+                <div className="sub">Match your grid to the target colours.</div>
+              </div>
+
+              <div className="controls">
+                <input type="date" value={dateStr} onChange={(e) => resetToDate(e.target.value)} aria-label="Select puzzle date" />
+                <button className="btn" onClick={shareLink}>Share</button>
+                <label style={{ display: "flex", gap: 8, alignItems: "center" }}>
+                  <input type="checkbox" checked={colourblindMode} onChange={(e) => setColourblindMode(e.target.checked)} />
+                  <span style={{ fontWeight: 900, fontSize: 12 }}>Colourblind</span>
+                </label>
+                <button className="btn" onClick={resetGuessOnly}>Reset</button>
+              </div>
+            </div>
+
+            <div className={statusClass}>{status}</div>
+
+            <div className="stats">
+              <span className="pill">Score: {liveScore}/25</span>
+              <span className="pill">Time: {formatTime(elapsedMs)}</span>
+              <span className="pill">Incorrect: {incorrectGuesses}</span>
+            </div>
+
+            <div className="gridRow">
+              <div className="card targetCard">
+                <div style={{ fontWeight: 900, marginBottom: 8 }}>Target</div>
+                <Grid
+                  mode="target"
+                  letters={null}
+                  targetColours={targetColours}
+                  solutionLetters={solutionLetters}
+                  patternsOn={colourblindMode}
+                  cursor={null}
+                  matchCells={null}
+                  onCellClick={() => focusKeyboard()}
+                />
+              </div>
+
+              <div className="card playCard">
+                <div style={{ fontWeight: 900, marginBottom: 8 }}>Your grid</div>
+                <Grid
+                  mode="play"
+                  letters={guessLetters}
+                  targetColours={targetColours}
+                  solutionLetters={solutionLetters}
+                  patternsOn={colourblindMode}
+                  cursor={cursor}
+                  matchCells={matchCells}
+                  onCellClick={(r, c) => { setCursor({ row: r, col: c }); focusKeyboard(); }}
+                />
+              </div>
+            </div>
+          </div>
+        );
+      }
+
+      const root = ReactDOM.createRoot(document.getElementById("root"));
+      root.render(<App />);
+    </script>
+  </body>
+</html>
